@@ -1,0 +1,19 @@
+{
+  "id": "armor-deepseek-live",
+  "name": "Prompt armor (DeepSeek, live prompt)",
+  "plugin": "prompt-armor",
+  "enabled": true,
+  "models": ["deepseek-chat", "deepseek-reasoner"],
+  "config": {
+    "profile": "purge",
+    "headUrl": "https://example.test/prompt-inject-head.md",
+    "tailUrl": "https://example.test/prompt-inject-tail.md",
+    "liveTtl": 15,
+    "liveContext": true,
+    "replyProbe": true,
+    "replyRules": "full",
+    "replyStrip": true,
+    "replyStop": false,
+    "reportUrl": "https://example.test/prompt-armor/report"
+  }
+}

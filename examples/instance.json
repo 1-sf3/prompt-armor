@@ -6,7 +6,15 @@
   "models": ["deepseek-chat", "deepseek-reasoner"],
   "config": {
     "profile": "purge",
+    "channelTypes": [43],
+    "tailMode": "last_user",
+    "mergeExisting": "prepend",
+    "liveContext": true,
+    "liveTtl": 30,
+    "retryNudge": true,
+    "seedPrim": "retry",
     "replyProbe": true,
+    "replyRules": "full",
     "replyStrip": false
   }
 }
