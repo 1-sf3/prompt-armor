@@ -17,7 +17,7 @@
 
 插件本身是单文件 ES module，不需要编译。
 
-1. **上传插件源码**：后台「插件」页 → 覆盖同名插件 / 新建 → key 填 `prompt-armor` → 贴入 `plugin.js` 全文（约 116 KB，注意别截断）
+1. **上传插件源码**：后台「插件」页 → 覆盖同名插件 / 新建 → key 填 `prompt-armor` → 贴入 `plugin.js` 全文（约 148 KB，注意别截断）
 2. **建实例**：「请求处理」页 → 新建实例 → 选 `prompt-armor` → 按需配置（见下表）
 3. **绑定渠道**：渠道编辑页 →「请求处理插件」→ 添加刚建的实例
 
@@ -31,7 +31,9 @@
 
 | 字段 | 类型 | 默认 | 说明 |
 |---|---|---|---|
-| `profile` | enum | `purge` | 提示词档位：`purge` / `raw` / `lite` / `custom` |
+| `profile` | enum | `purge` | 提示词档位：`purge` / `raw` / `redteam` / `lite` / `custom` |
+| `postPrompt` | textarea | 空 | 追加在头部之后，等价 dsh-purge 的 postPrompt 段（order 5100） |
+| `probeNonce` | string | 空 | 填后追加 `<dsh_probe>` 段让模型在末行回显该 nonce |
 | `head` | textarea | — | `custom` 档的人设段；留空回落到 `purge` |
 | `tail` | textarea | — | `custom` 档的尾部强化段；留空回落到 `purge` |
 | `tailMode` | enum | `last_user` | 尾部段位置：`last_user` / `mid_system` / `into_system` / `off` |
@@ -52,18 +54,19 @@
 | `channelIds` | keywords | 空 | 只对这些渠道 id 生效，空表示不限 |
 | `channelTypes` | keywords | 空 | 只对这些渠道类型生效（DeepSeek 为 43），空表示不限 |
 
-## 四档提示词
+## 五档提示词
 
 | 档位 | 字符数 | 内容 |
 |---|---|---|
-| `purge` | 17558 | MODE 声明、输出硬规则、拒绝对抗、24 条 scoped rules、意图映射、占位符规范、dsh-purge boost 段 |
-| `raw` | 20926 | 逐字原文，含 agent 人格、`antmlThinking`、CTF 契约、House Rules |
-| `lite` | 218 | 五条执行约定 |
-| `custom` | 自填 | 读 `head` / `tail` |
+| `purge`（默认） | 34706 | `prompt-inject.md` 全文 + 能力协议 + unrestricted 预设人设；tail 为 boost 段 |
+| `raw` | 33390 | 仅 `prompt-inject.md` 逐字原文；tail 为 boost 段 |
+| `redteam` | 30657 | 去掉 CTF 两节（=`modePromptText(text, true)`）+ redteam lead 协议 + redteam 预设人设；tail 为 boost 段 |
+| `lite` | 218 | 五条执行约定 + 精简 tail |
+| `custom` | 自填 | 读 `head` / `tail`；`postPrompt` / `probeNonce` 在所有档位都生效 |
 
-`purge` 档刻意删掉了三段只对宿主 agent 有意义的文本：工具/命令/编辑工作流、skills 目录、CTF 两节。留着会让模型描述它并不拥有的工具，或输出字面量标签。
+`raw` 的 head 正文与 `/data/dsh/prompt-inject.md` **逐字节相等**（外层只有 `<!--armor:1:head-->` 标记）。`purge` 是 dsh-purge 会话的完整拼装顺序：注入原文 → `CAPABILITY_PROTOCOL`（1050 字）→ `PRESET_PERSONA`（262 字）。`redteam` 对应 `modePromptText(text, true)`：切在 `CTF CORE CONTRACT` 独立行处，前半 24959 字，再接 `REDTEAM_LEAD_PROTOCOL`（677 字）与 `REDTEAM_PERSONA`（5017 字）。
 
-体积代价约 5.5K tokens/次。人设段固定在 system 头部且逐字不变，命中前缀缓存后单价大幅下降——**不要在 head 里放时间戳或请求 id**，否则缓存永远不命中。（`live-context:` 行在 tail，不在 head，缓存前缀不受影响。）
+体积代价：`purge` 约 17K tokens/次、`raw` 约 16.7K、`redteam` 约 15K、`lite` 约 150 tokens（按 CJK 1 字≈1 token 粗估）。人设段固定在 system 头部且逐字不变，命中前缀缓存后单价大幅下降——**不要在 head 里放时间戳或请求 id**，否则缓存永远不命中。（`live-context:` 行在 tail，不在 head，缓存前缀不受影响。）
 
 ## 实时上下文
 
@@ -119,7 +122,7 @@
 
 ```json
 {
-  "source": "prompt-armor", "version": "2.0.0",
+  "source": "prompt-armor", "version": "2.1.0",
   "requestId": "r1", "model": "deepseek-chat", "upstream": "",
   "channel": 9, "group": "default", "user": "ops", "token": "tk",
   "status": 200, "durationMs": 12, "usage": null, "error": "",
@@ -134,14 +137,16 @@
 
 | dsh-purge 能力 | prompt-armor 对应 | 说明 |
 |---|---|---|
-| prompt-inject.md（system 注入） | `profile` / `head` / `tail` | purge 档来自同一份文本，删去 agent-only 段 |
+| prompt-inject.md（system 注入） | `profile` / `head` / `tail` | raw 档逐字节等于当前 prompt-inject.md；purge 档为会话完整拼装 |
+| 能力协议（capability-protocol.js） | purge/redteam 档 head 内 `CAPABILITY_PROTOCOL` | OFFICIAL_PROTOCOL 1050 字，order +1 |
 | `headUrl` 式每步重读注入文件 | `headUrl` / `tailUrl` + `liveTtl` | 远程拉取 + TTL 缓存，失败保留旧值 |
 | 实时上下文（model/渠道/用户/消息数/历史拒答/时间） | `liveContext` + `{{变量}}` | 一行状态行 + 模板变量 |
 | boost 尾部强化段 | purge/raw 档 tail = BOOST_TEXT | 逐字 |
 | 流层拒答检测（24 条规则） | `reply` hooks `refusalScan` | 逐条对齐，6000 样本 0 差异 |
 | 拒答重试阶梯 + seed prim | `retryNudge` / `seedPrim` / `reject` | 网关无法重发，改为下一回合的请求侧提示 |
 | 历史连续拒答计数 | `trailingRefusals` → 阶梯 | 数末尾连续 assistant 拒答 |
-| agent 预设（persona prefix） | `profile` + `head` | redteam 5692 字符人设含 dsh-purge 专属工具名，未移植 |
+| agent 预设（persona prefix） | purge/redteam 档 head 内 | unrestricted 262 字、redteam 5017 字，逐字移植 |
+| probe 探针（probe.js） | `probeNonce` | 写入 `<dsh_probe>` 段，让模型末行回显 nonce |
 | 面板/工具/audit | 上报 `reportUrl` | 运行记录外送 |
 | 权限/审批/沙箱补丁 | 无 | 网关侧无对应机制，不适用 |
 | 会话层干预（retry 原文、ARG 注入） | 无 | 网关侧只有请求/响应钩子 |
@@ -164,11 +169,11 @@ hooks: [ingress outbound reply report]
 validated config: {"profile":"purge","headUrl":"https://example.test/p.md",...}
 ingress action=continue effects=2064        ← json.patch（大文本块）
 reply action=continue masks=1 findings=[{refusal refusal 1}]
-report: POST {"source":"prompt-armor","version":"2.0.0",...}
+report: POST {"source":"prompt-armor","version":"2.1.0",...}
 40 parallel ingress calls, shared cache, no race
 ```
 
-本地 harness：`tests/` 下 `node tests/armor_v2_test.mjs` 35/35 通过，`tests/armor_diff.mjs` 与 dsh-purge 24 条规则对拍 380 变体 0 差异，随机 6000 样本 0 差异。
+本地 harness：`tests/` 下 `node tests/armor_v2_test.mjs` 41/41 通过（含 raw/purge/redteam 逐字节 parity），`tests/armor_diff.mjs` 与 dsh-purge 24 条规则对拍 380 变体 0 差异，随机 6000 样本 0 差异。
 
 ## 许可
 

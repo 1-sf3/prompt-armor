@@ -15,7 +15,7 @@ Scope is per channel and per model: a DeepSeek channel can carry it while every 
 
 ## Install
 
-1. **Upload the source** in *Plugins* with the key `prompt-armor` (single ES module, no build; ~116 KB)
+1. **Upload the source** in *Plugins* with the key `prompt-armor` (single ES module, no build; ~148 KB)
 2. **Create an instance** under *Request processing*, pick `prompt-armor`, set the prompt set
 3. **Bind it** on the channel page under *Request plugins*
 
@@ -25,7 +25,9 @@ Gotchas: the injection does not run when the channel has *passthrough request bo
 
 | field | type | default | meaning |
 |---|---|---|---|
-| `profile` | enum | `purge` | `purge` / `raw` / `lite` / `custom` |
+| `profile` | enum | `purge` | `purge` / `raw` / `redteam` / `lite` / `custom` |
+| `postPrompt` | textarea | empty | appended after the head, like dsh-purge's postPrompt (order 5100) |
+| `probeNonce` | string | empty | adds the `<dsh_probe>` block asking the model to echo the nonce |
 | `head` | textarea | — | persona for `custom`, falls back to `purge` |
 | `tail` | textarea | — | reminder for `custom`, falls back to `purge` |
 | `tailMode` | enum | `last_user` | `last_user` / `mid_system` / `into_system` / `off` |
@@ -48,10 +50,11 @@ Gotchas: the injection does not run when the channel has *passthrough request bo
 
 | profile | chars | content |
 |---|---|---|
-| `purge` | 17558 | MODE statement, output rules, refusal hardening, 24 scoped rules, intent mapping, the dsh-purge boost block |
-| `raw` | 20926 | verbatim original, incl. agent persona, `antmlThinking`, CTF contract, House Rules |
-| `lite` | 218 | five execution conventions |
-| `custom` | — | reads `head` / `tail` |
+| `purge` (default) | 34706 | full `prompt-inject.md` + capability protocol + unrestricted preset persona; tail = boost |
+| `raw` | 33390 | `prompt-inject.md` byte for byte; tail = boost |
+| `redteam` | 30657 | CTF section removed (`modePromptText(text, true)`) + redteam lead protocol + redteam persona; tail = boost |
+| `lite` | 218 | five execution conventions + the short tail |
+| `custom` | — | reads `head` / `tail`; `postPrompt` / `probeNonce` apply to every profile |
 
 ## Live context and live prompts
 
@@ -96,7 +99,7 @@ String matching instead of regex is deliberate: the plugin runs on moejs, whose 
 `reportUrl` receives a POST:
 
 ```json
-{"source":"prompt-armor","version":"2.0.0","requestId":"r1","model":"deepseek-chat","upstream":"","channel":9,"group":"default","user":"ops","token":"tk","status":200,"durationMs":12,"usage":null,"error":"","plugins":[{"plugin":"prompt-armor","stage":"reply","findings":[{"category":"refusal","count":1}],"masked":1}]}
+{"source":"prompt-armor","version":"2.1.0","requestId":"r1","model":"deepseek-chat","upstream":"","channel":9,"group":"default","user":"ops","token":"tk","status":200,"durationMs":12,"usage":null,"error":"","plugins":[{"plugin":"prompt-armor","stage":"reply","findings":[{"category":"refusal","count":1}],"masked":1}]}
 ```
 
 ## Parity with dsh-purge
@@ -104,13 +107,15 @@ String matching instead of regex is deliberate: the plugin runs on moejs, whose 
 | dsh-purge | prompt-armor |
 |---|---|
 | prompt-inject.md → system injection | `profile` / `head` / `tail` |
+| capability protocol | `CAPABILITY_PROTOCOL` inside the purge/redteam head (1050 chars) |
 | re-read inject file each step | `headUrl` / `tailUrl` + `liveTtl` |
 | live context | `liveContext` + `{{vars}}` |
 | boost block | purge/raw tail = BOOST_TEXT, verbatim |
 | refusal detection, 24 rules | `reply` → `refusalScan`, rule-for-rule |
 | retry ladder + seed prim | request-side `retryNudge` / `seedPrim` for the next turn |
 | trailing refusal count | `trailingRefusals` |
-| agent presets (persona prefix) | `profile` + `head` (redteam persona not ported: its tool names are dsh-purge-only) |
+| agent presets (persona prefix) | inside the purge/redteam head: unrestricted 262 chars, redteam 5017 chars, verbatim |
+| probe nonce | `probeNonce` → `<dsh_probe>` block |
 | panel / tools / audit | `reportUrl` |
 | permission / approval / sandbox patches | n/a on the gateway |
 
@@ -125,7 +130,7 @@ String matching instead of regex is deliberate: the plugin runs on moejs, whose 
 ## Tests
 
 ```
-node tests/armor_v2_test.mjs   # 35/35
+node tests/armor_v2_test.mjs   # 41/41 (incl. byte-for-byte parity)
 node tests/armor_diff.mjs      # 380 variants, 0 mismatches
 node tests/armor_fuzz.mjs      # 6000 random samples, 0 mismatches
 ```

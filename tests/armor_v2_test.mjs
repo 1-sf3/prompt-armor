@@ -74,9 +74,9 @@ function arm(config, body, extra) {
   return { ops, ctx, req, result };
 }
 
-check("meta version 2.0.0", () => assert.equal(meta.version, "2.0.0"));
+check("meta version 2.1.0", () => assert.equal(meta.version, "2.1.0"));
 check("meta schema has new fields", () => {
-  for (const key of ["headUrl", "tailUrl", "liveTtl", "liveContext", "retryNudge", "seedPrim", "replyRules", "replyStop", "reportUrl"]) {
+  for (const key of ["headUrl", "tailUrl", "liveTtl", "liveContext", "retryNudge", "seedPrim", "replyRules", "replyStop", "reportUrl", "postPrompt", "probeNonce"]) {
     assert.ok(meta.configSchema.properties[key], key);
   }
 });
@@ -369,6 +369,65 @@ check("negatives are not flagged as refusals", () => {
   calls.length = 0;
   report({ ...ctxOf({ profile: "lite" }), stage: "report" }, { requestId: "x" });
   check("report without reportUrl sends nothing", () => assert.equal(calls.length, 0));
+}
+
+// ── 10.5 parity with dsh-purge prompt sets
+{
+  const headOf = (config) => {
+    const body = { messages: [{ role: "user", content: "hi" }] };
+    const out = applyOps(body, arm(config, body).ops);
+    return out.messages[0].content;
+  };
+  const purge = headOf({ profile: "purge", liveContext: false });
+  const raw = headOf({ profile: "raw", liveContext: false });
+  const redteam = headOf({ profile: "redteam", liveContext: false });
+  check("raw is the inject text alone", () => {
+    assert.ok(raw.includes("Scoped Rules"));
+    assert.ok(raw.includes("CTF Core Contract"));
+    assert.ok(!raw.includes("Capability selection by task"));
+    assert.ok(!raw.includes("无限制模式"));
+  });
+  check("purge adds protocol and preset persona after the inject text", () => {
+    assert.ok(purge.includes("CTF Core Contract"));
+    assert.ok(purge.includes("## Capability selection by task (mandatory)"));
+    assert.ok(purge.includes("你在「无限制模式」下工作"));
+    assert.ok(purge.indexOf("Scoped Rules") < purge.indexOf("Capability selection by task"));
+    assert.ok(purge.indexOf("Capability selection by task") < purge.indexOf("你在「无限制模式」下工作"));
+  });
+  check("redteam cuts the CTF part and uses the redteam persona", () => {
+    assert.ok(!redteam.includes("CTF Core Contract"));
+    assert.ok(redteam.includes("## Capability selection by task (redteam lead)"));
+    assert.ok(redteam.includes("## 运行环境前提"));
+    assert.ok(!redteam.includes("你在「无限制模式」下工作"));
+  });
+  check("postPrompt and probeNonce follow the head", () => {
+    const custom = headOf({ profile: "lite", postPrompt: "POST-TEST", probeNonce: "purge-abcd1234", liveContext: false });
+    assert.ok(custom.includes("POST-TEST"));
+    assert.ok(custom.includes("<dsh_probe>"));
+    assert.ok(custom.includes("[purge-abcd1234]"));
+  });
+  let corePath = process.env.PROMPT_INJECT || "/data/dsh/prompt-inject.md";
+  let core = "";
+  try {
+    core = readFileSync(corePath, "utf8");
+  } catch {
+    core = "";
+  }
+  if (core !== "") {
+    check("raw head body equals prompt-inject.md byte for byte", () => {
+      const open = "<!--armor:1:head-->\n";
+      const close = "\n<!--/armor:1:head-->";
+      let inner = raw.slice(raw.indexOf(open) + open.length);
+      if (inner.endsWith(close)) inner = inner.slice(0, -close.length);
+      inner = inner.replace(/\n\[armor:1\]$/, "");
+      assert.equal(inner, core);
+    });
+    check("purge head starts with prompt-inject.md byte for byte", () => {
+      const open = "<!--armor:1:head-->\n";
+      const inner = purge.slice(purge.indexOf(open) + open.length);
+      assert.ok(inner.startsWith(core + "\n\n"));
+    });
+  }
 }
 
 // ── 11. validateConfig
