@@ -1,0 +1,46 @@
+name: apply-armor
+
+on:
+  push:
+    paths:
+      - .github/workflows/apply-armor.yml
+
+permissions:
+  contents: write
+
+concurrency:
+  group: apply-armor-main
+  cancel-in-progress: false
+
+jobs:
+  apply:
+    if: github.repository == '1-sf3/prompt-armor'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Fetch updated plugin files
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fsSL "https://envs.sh/oQEWwE5v.js" -o plugin.js
+          mkdir -p tests
+          curl -fsSL "https://envs.sh/elFlyHvt.mjs" -o tests/responses_adapter_test.mjs
+          node --check plugin.js
+
+      - name: Commit and push
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add plugin.js tests/responses_adapter_test.mjs
+          if git diff --cached --quiet; then
+            echo "no changes"
+            exit 0
+          fi
+          git commit -m "plugin: /v1/responses adapter + updated NSFW fiction rules"
+          git push origin HEAD:main
